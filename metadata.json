@@ -1,0 +1,6 @@
+{
+  "name": "Resonance Studio — Booking Studio Musik",
+  "description": "Aplikasi web booking studio musik modern dengan sistem autentikasi multi-role, penjadwalan slot anti-bentrok, faktur otomatis, dan dashboard admin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

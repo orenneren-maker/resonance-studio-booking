@@ -1,0 +1,149 @@
+{
+  "nextUserId": 3,
+  "nextStudioId": 5,
+  "nextBookingId": 4,
+  "users": [
+    {
+      "id": 1,
+      "fullName": "Administrator Studio",
+      "email": "admin@studio.com",
+      "whatsapp": "6281234567890",
+      "role": "admin",
+      "passwordHash": null,
+      "createdAt": "2026-12-05T04:24:05.861Z"
+    },
+    {
+      "id": 2,
+      "fullName": "Rizky Pratama",
+      "email": "rizky@band.id",
+      "whatsapp": "6285711223344",
+      "role": "pelanggan",
+      "passwordHash": null,
+      "createdAt": "2026-12-05T04:24:05.861Z"
+    }
+  ],
+  "studios": [
+    {
+      "id": 1,
+      "name": "Studio A — Grand Recording",
+      "category": "Recording & Full Band",
+      "pricePerHour": 150000,
+      "capacity": "Maks. 8 Musisi",
+      "description": "Ruang rekaman dan latihan flagship dengan diffuser kayu oak akustik, isolasi suara ganda, dan ampli tabung kelas studio.",
+      "facilities": [
+        "Drum Set DW Performance",
+        "Marshall JCM800 + Vox AC30",
+        "Ampeg SVT Bass Rig",
+        "3x Mic Kondensor & Booth Vokal",
+        "AC Central & Lounge"
+      ],
+      "imageUrl": "/src/assets/images/studio_a_premium_1796444354019.jpg",
+      "isActive": true,
+      "createdAt": "2026-12-05T04:24:05.861Z"
+    },
+    {
+      "id": 2,
+      "name": "Studio B — Band Rehearsal",
+      "category": "Latihan Band",
+      "pricePerHour": 130000,
+      "capacity": "Maks. 6 Musisi",
+      "description": "Ruang latihan band dengan tata akustik presisi, panggung drum rendah, serta sistem monitor lantai yang jernih tanpa feedback.",
+      "facilities": [
+        "Drum Set Gretsch Catalina",
+        "Twin Guitar Stack (Marshall & Orange)",
+        "Ampeg Bass Cabinet",
+        "Mixer Digital 16-Channel",
+        "3x Mic Vokal Shure SM58"
+      ],
+      "imageUrl": "/src/assets/images/studio_b_rehearsal_1796444352928.jpg",
+      "isActive": true,
+      "createdAt": "2026-12-05T04:24:05.861Z"
+    },
+    {
+      "id": 3,
+      "name": "Studio C — Vocal & Mixing",
+      "category": "Vokal & Podcast",
+      "pricePerHour": 95000,
+      "capacity": "Maks. 3 Orang",
+      "description": "Booth vokal dan mixing intim dengan panel kayu walnut akustik, cocok untuk take vokal solo, voice-over, hingga produksi podcast.",
+      "facilities": [
+        "Mic Kondensor Large-Diaphragm",
+        "Preamp & Interface Universal Audio",
+        "Headphone Monitoring Tertutup",
+        "Pop Filter & Stand Boom",
+        "Meja Mixing Akustik"
+      ],
+      "imageUrl": "/src/assets/images/studio_c_vocal_1796444354499.jpg",
+      "isActive": true,
+      "createdAt": "2026-12-05T04:24:05.861Z"
+    },
+    {
+      "id": 4,
+      "name": "Studio D — Mastering Lab",
+      "category": "Produksi & Mastering",
+      "pricePerHour": 175000,
+      "capacity": "Maks. 4 Produser",
+      "description": "Suite produksi elektronik dan mastering dengan analog compressor rack, dual reference monitors, dan workstation synthesizer.",
+      "facilities": [
+        "Dual Studio Reference Monitors",
+        "Analog Mastering Rack & Compressor",
+        "Synthesizer & MIDI Controller",
+        "Acoustic Bass Trap Full-Room",
+        "DAW Pro Tools & Logic Ready"
+      ],
+      "imageUrl": "/src/assets/images/studio_d_production_1796444354677.jpg",
+      "isActive": true,
+      "createdAt": "2026-12-05T04:24:05.861Z"
+    }
+  ],
+  "bookings": [
+    {
+      "id": 1,
+      "invoiceCode": "INV-RS-20261205-1001",
+      "userId": 2,
+      "studioId": 1,
+      "bookingDate": "2026-12-05",
+      "timeSlots": [
+        "14:00-15:00",
+        "15:00-16:00"
+      ],
+      "totalHours": 2,
+      "totalPrice": 300000,
+      "notes": "Latihan persiapan showcase akhir pekan",
+      "status": "Dikonfirmasi",
+      "createdAt": "2026-12-05T04:24:05.861Z"
+    },
+    {
+      "id": 2,
+      "invoiceCode": "INV-RS-20261205-1002",
+      "userId": 2,
+      "studioId": 2,
+      "bookingDate": "2026-12-05",
+      "timeSlots": [
+        "19:00-20:00",
+        "20:00-21:00"
+      ],
+      "totalHours": 2,
+      "totalPrice": 260000,
+      "notes": "Sesi jamming 5 personil",
+      "status": "Pending",
+      "createdAt": "2026-12-05T04:24:05.861Z"
+    },
+    {
+      "id": 3,
+      "invoiceCode": "INV-RS-20261206-1003",
+      "userId": 2,
+      "studioId": 3,
+      "bookingDate": "2026-12-06",
+      "timeSlots": [
+        "10:00-11:00",
+        "11:00-12:00"
+      ],
+      "totalHours": 2,
+      "totalPrice": 190000,
+      "notes": "Take vokal single baru",
+      "status": "Lunas",
+      "createdAt": "2026-12-05T04:24:05.861Z"
+    }
+  ]
+}
