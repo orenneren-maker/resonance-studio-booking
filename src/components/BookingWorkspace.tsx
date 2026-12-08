@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Clock, Lock, Check } from 'lucide-react';
 import { BookingCalendar } from './BookingCalendar.tsx';
+import { createLocalBooking, getStudioBookedSlots } from '../services/localStore.ts';
 import { formatIndonesianDate, formatRupiah } from '../utils/format.ts';
 import {
   OPERATIONAL_SLOTS,
@@ -19,7 +20,6 @@ interface BookingWorkspaceProps {
   onToggleSlot: (slot: string) => void;
   onClearSlots: () => void;
   user: PublicUser | null;
-  authToken: string | null;
   onRequireLogin: () => void;
   onBookingCreated: (booking: BookingWithDetails) => void;
 }
@@ -34,14 +34,11 @@ export function BookingWorkspace({
   onToggleSlot,
   onClearSlots,
   user,
-  authToken,
   onRequireLogin,
   onBookingCreated,
 }: BookingWorkspaceProps) {
   const [bookedSlots, setBookedSlots] = useState<string[]>([]);
-  const [loadingSlots, setLoadingSlots] = useState(false);
   const [notes, setNotes] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const selectedStudio = useMemo(
@@ -49,43 +46,22 @@ export function BookingWorkspace({
     [studios, selectedStudioId]
   );
 
+  const refreshSlots = (studioId: number, date: string) => {
+    setBookedSlots(getStudioBookedSlots(studioId, date));
+  };
+
   useEffect(() => {
     if (!selectedStudio) return;
-    let active = true;
-    setLoadingSlots(true);
     setErrorMsg(null);
-
-    fetch(
-      `/api/studios/${selectedStudio.id}/availability?date=${encodeURIComponent(selectedDate)}`
-    )
-      .then(async (res) => {
-        if (!res.ok) throw new Error('Gagal memuat ketersediaan jadwal.');
-        return res.json();
-      })
-      .then((data) => {
-        if (!active) return;
-        const occupied: string[] = Array.isArray(data.bookedSlots) ? data.bookedSlots : [];
-        setBookedSlots(occupied);
-      })
-      .catch(() => {
-        if (!active) return;
-        setBookedSlots([]);
-      })
-      .finally(() => {
-        if (active) setLoadingSlots(false);
-      });
-
-    return () => {
-      active = false;
-    };
+    refreshSlots(selectedStudio.id, selectedDate);
   }, [selectedStudio?.id, selectedDate]);
 
   const totalHours = selectedSlots.length;
   const totalPrice = (selectedStudio?.pricePerHour ?? 0) * totalHours;
 
-  const handleConfirmBooking = async () => {
+  const handleConfirmBooking = () => {
     if (!selectedStudio) return;
-    if (!user || !authToken) {
+    if (!user) {
       onRequireLogin();
       return;
     }
@@ -94,43 +70,25 @@ export function BookingWorkspace({
       return;
     }
 
-    setSubmitting(true);
     setErrorMsg(null);
+    const result = createLocalBooking({
+      userId: user.id,
+      studioId: selectedStudio.id,
+      bookingDate: selectedDate,
+      timeSlots: selectedSlots,
+      notes,
+    });
 
-    try {
-      const res = await fetch('/api/bookings', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({
-          studioId: selectedStudio.id,
-          bookingDate: selectedDate,
-          timeSlots: selectedSlots,
-          notes,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Booking gagal diproses.');
-        const availRes = await fetch(
-          `/api/studios/${selectedStudio.id}/availability?date=${encodeURIComponent(selectedDate)}`
-        );
-        if (availRes.ok) {
-          const availData = await availRes.json();
-          setBookedSlots(availData.bookedSlots || []);
-        }
-        return;
-      }
-      setNotes('');
-      onClearSlots();
-      onBookingCreated(data.booking);
-    } catch {
-      setErrorMsg('Gagal menghubungi server. Silakan coba lagi.');
-    } finally {
-      setSubmitting(false);
+    if (!result.ok) {
+      setErrorMsg(result.error);
+      refreshSlots(selectedStudio.id, selectedDate);
+      return;
     }
+
+    setNotes('');
+    onClearSlots();
+    refreshSlots(selectedStudio.id, selectedDate);
+    onBookingCreated(result.booking);
   };
 
   if (!selectedStudio) {
@@ -160,7 +118,7 @@ export function BookingWorkspace({
             Tersedia
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#4E3424] hover:bg-[#3B2619]" />
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#4E3424]" />
             Dipilih
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -184,7 +142,7 @@ export function BookingWorkspace({
               }}
               className={`rounded-xl border p-4 text-left transition-all ${
                 active
-                  ? 'border-violet-700 bg-[#F6EEE5] ring-1 ring-violet-700/30'
+                  ? 'border-[#4E3424] bg-[#F6EEE5] ring-1 ring-[#4E3424]/30'
                   : 'border-[#7B5E46]/25 bg-[#EDE0D2] hover:bg-[#F3E8DC]'
               }`}
             >
@@ -192,7 +150,7 @@ export function BookingWorkspace({
               <div className="mt-1 font-display text-sm font-semibold text-[#1F140E] truncate">
                 {studio.name}
               </div>
-              <div className="mt-2 font-mono text-xs font-semibold text-violet-800 tabular-nums">
+              <div className="mt-2 font-mono text-xs font-semibold text-[#4E3424] tabular-nums">
                 {formatRupiah(studio.pricePerHour)} / jam
               </div>
             </button>
@@ -214,7 +172,7 @@ export function BookingWorkspace({
           <div className="rounded-xl border border-[#7B5E46]/25 bg-[#EDE0D2] p-4 sm:p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Clock className="h-4 w-4 text-violet-700" />
+                <Clock className="h-4 w-4 text-[#4E3424]" />
                 <h3 className="font-display text-base font-semibold text-[#1F140E]">
                   Slot Jam Tersedia
                 </h3>
@@ -224,63 +182,52 @@ export function BookingWorkspace({
               </span>
             </div>
 
-            {loadingSlots ? (
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {OPERATIONAL_SLOTS.map((slot) => (
-                  <div
-                    key={slot}
-                    className="h-12 animate-pulse rounded-lg bg-[#DFCBB6] border border-[#7B5E46]/15"
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {OPERATIONAL_SLOTS.map((slot) => {
-                  const isOccupied = bookedSlots.includes(slot);
-                  const isSelected = selectedSlots.includes(slot);
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {OPERATIONAL_SLOTS.map((slot) => {
+                const isOccupied = bookedSlots.includes(slot);
+                const isSelected = selectedSlots.includes(slot);
 
-                  return (
-                    <button
-                      key={slot}
-                      type="button"
-                      disabled={isOccupied}
-                      onClick={() => onToggleSlot(slot)}
-                      className={`flex h-12 items-center justify-between rounded-lg border px-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 ${
-                        isOccupied
-                          ? 'cursor-not-allowed border-[#7B5E46]/20 bg-[#C7AE97] text-[#6E5544]'
-                          : isSelected
-                          ? 'border-transparent bg-[#4E3424] hover:bg-[#3B2619] text-white'
-                          : 'border-[#7B5E46]/25 bg-[#F6EEE5] text-[#1F140E] hover:border-violet-600/50 hover:bg-white'
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    disabled={isOccupied}
+                    onClick={() => onToggleSlot(slot)}
+                    className={`flex h-12 items-center justify-between rounded-lg border px-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4E3424] ${
+                      isOccupied
+                        ? 'cursor-not-allowed border-[#7B5E46]/20 bg-[#C7AE97] text-[#6E5544]'
+                        : isSelected
+                        ? 'border-transparent bg-[#4E3424] hover:bg-[#3B2619] text-[#FDF8F3]'
+                        : 'border-[#7B5E46]/25 bg-[#F6EEE5] text-[#1F140E] hover:border-[#4E3424]/50 hover:bg-white'
+                    }`}
+                  >
+                    <span
+                      className={`font-mono text-xs tabular-nums ${
+                        isOccupied ? 'line-through' : 'font-semibold'
                       }`}
                     >
-                      <span
-                        className={`font-mono text-xs tabular-nums ${
-                          isOccupied ? 'line-through' : 'font-semibold'
-                        }`}
-                      >
-                        {slot}
+                      {slot}
+                    </span>
+                    {isOccupied ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#5C4434]">
+                        <Lock className="h-3 w-3" />
+                        Terisi
                       </span>
-                      {isOccupied ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-[#5C4434]">
-                          <Lock className="h-3 w-3" />
-                          Terisi
-                        </span>
-                      ) : isSelected ? (
-                        <Check className="h-4 w-4 text-white shrink-0" />
-                      ) : (
-                        <span className="text-[11px] text-[#5C4434]">Kosong</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                    ) : isSelected ? (
+                      <Check className="h-4 w-4 text-white shrink-0" />
+                    ) : (
+                      <span className="text-[11px] text-[#5C4434]">Kosong</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
         {/* Summary Card */}
         <div className="lg:col-span-5 rounded-xl border border-[#7B5E46]/25 bg-[#EDE0D2] p-5 sm:p-6">
-          <div className="flex items-center gap-2 text-xs font-semibold text-violet-800">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#4E3424]">
             <CalendarDays className="h-4 w-4" />
             <span>Ringkasan Reservasi</span>
           </div>
@@ -307,7 +254,7 @@ export function BookingWorkspace({
                     {selectedSlots.map((slot) => (
                       <span
                         key={slot}
-                        className="font-mono text-xs font-semibold text-violet-900 tabular-nums"
+                        className="font-mono text-xs font-semibold text-[#4E3424] tabular-nums"
                       >
                         {slot}
                       </span>
@@ -346,7 +293,7 @@ export function BookingWorkspace({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Contoh: Bawa gitar sendiri, butuh 2 stand mic tambahan"
-              className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-violet-600 focus:outline-none"
+              className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
             />
           </div>
 
@@ -369,18 +316,18 @@ export function BookingWorkspace({
           {user ? (
             <button
               type="button"
-              disabled={submitting || selectedSlots.length === 0}
+              disabled={selectedSlots.length === 0}
               onClick={handleConfirmBooking}
-              className="w-full rounded-xl bg-[#4E3424] hover:bg-[#3B2619] px-5 py-3.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+              className="w-full rounded-xl bg-[#4E3424] hover:bg-[#3B2619] px-5 py-3.5 text-sm font-semibold text-[#FDF8F3] transition-colors disabled:cursor-not-allowed disabled:opacity-45"
             >
-              {submitting ? 'Membuat Reservasi...' : 'Konfirmasi & Buat Invoice'}
+              Konfirmasi &amp; Buat Invoice
             </button>
           ) : (
             <div className="space-y-2.5">
               <button
                 type="button"
                 onClick={onRequireLogin}
-                className="w-full rounded-xl bg-[#4E3424] hover:bg-[#3B2619] px-5 py-3.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                className="w-full rounded-xl bg-[#4E3424] hover:bg-[#3B2619] px-5 py-3.5 text-sm font-semibold text-[#FDF8F3] transition-colors"
               >
                 Masuk / Daftar untuk Booking
               </button>

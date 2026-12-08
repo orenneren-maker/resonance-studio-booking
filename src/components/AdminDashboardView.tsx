@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Edit3, FileText, Plus, Search, Trash2, X } from 'lucide-react';
+import { Edit3, FileText, MessageCircle, Plus, Search, Trash2, X } from 'lucide-react';
 import { StudioImage } from './StudioImage.tsx';
+import {
+  createStudioAdmin,
+  deleteStudioAdmin,
+  getAllBookingsAdmin,
+  getAllCustomersAdmin,
+  getAllStudiosAdmin,
+  updateBookingStatusAdmin,
+  updateStudioAdmin,
+  type CustomerSummary,
+} from '../services/localStore.ts';
 import { formatRupiah, formatShortDate, getStatusTone } from '../utils/format.ts';
 import {
   STUDIO_IMAGE_PRESETS,
@@ -10,7 +20,6 @@ import {
 } from '../types.ts';
 
 interface AdminDashboardViewProps {
-  authToken: string;
   onViewInvoice: (booking: BookingWithDetails) => void;
   onStudiosChanged: () => void;
 }
@@ -45,57 +54,34 @@ const EMPTY_STUDIO_FORM: StudioFormState = {
 };
 
 export function AdminDashboardView({
-  authToken,
   onViewInvoice,
   onStudiosChanged,
 }: AdminDashboardViewProps) {
-  const [activeTab, setActiveTab] = useState<'bookings' | 'studios'>('bookings');
+  const [activeTab, setActiveTab] = useState<'bookings' | 'studios' | 'customers'>('bookings');
   const [bookings, setBookings] = useState<BookingWithDetails[]>([]);
   const [studios, setStudios] = useState<Studio[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [customers, setCustomers] = useState<CustomerSummary[]>([]);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
 
   const [bookingFilter, setBookingFilter] = useState<'Semua' | BookingStatus>('Semua');
   const [bookingSearch, setBookingSearch] = useState('');
-  const [updatingBookingId, setUpdatingBookingId] = useState<number | null>(null);
+  const [customerSearch, setCustomerSearch] = useState('');
 
   const [studioFormOpen, setStudioFormOpen] = useState(false);
   const [editingStudioId, setEditingStudioId] = useState<number | null>(null);
   const [studioForm, setStudioForm] = useState<StudioFormState>(EMPTY_STUDIO_FORM);
-  const [savingStudio, setSavingStudio] = useState(false);
 
-  const loadAdminData = async () => {
-    setLoading(true);
-    try {
-      const [bookingsRes, studiosRes] = await Promise.all([
-        fetch('/api/admin/bookings', {
-          headers: { Authorization: `Bearer ${authToken}` },
-        }),
-        fetch('/api/admin/studios', {
-          headers: { Authorization: `Bearer ${authToken}` },
-        }),
-      ]);
-
-      if (bookingsRes.ok) {
-        const bData = await bookingsRes.json();
-        setBookings(bData.bookings || []);
-      }
-      if (studiosRes.ok) {
-        const sData = await studiosRes.json();
-        setStudios(sData.studios || []);
-      }
-    } catch {
-      setFeedback({ type: 'error', text: 'Gagal memuat data dashboard admin.' });
-    } finally {
-      setLoading(false);
-    }
+  const loadAdminData = () => {
+    setBookings(getAllBookingsAdmin());
+    setStudios(getAllStudiosAdmin());
+    setCustomers(getAllCustomersAdmin());
   };
 
   useEffect(() => {
     loadAdminData();
-  }, [authToken]);
+  }, []);
 
   const metrics = useMemo(() => {
     const total = bookings.length;
@@ -124,35 +110,30 @@ export function AdminDashboardView({
     });
   }, [bookings, bookingFilter, bookingSearch]);
 
-  const handleStatusChange = async (bookingId: number, newStatus: BookingStatus) => {
-    setUpdatingBookingId(bookingId);
-    setFeedback(null);
-    try {
-      const res = await fetch(`/api/admin/bookings/${bookingId}/status`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({ status: newStatus }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ type: 'error', text: data.error || 'Gagal memperbarui status.' });
-        return;
-      }
-      setBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? data.booking : b))
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    return customers.filter((c) => {
+      if (!q) return true;
+      return (
+        c.fullName.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        c.whatsapp.toLowerCase().includes(q)
       );
-      setFeedback({
-        type: 'success',
-        text: `Status ${data.booking.invoiceCode} diperbarui menjadi ${newStatus}.`,
-      });
-    } catch {
-      setFeedback({ type: 'error', text: 'Terjadi gangguan koneksi.' });
-    } finally {
-      setUpdatingBookingId(null);
+    });
+  }, [customers, customerSearch]);
+
+  const handleStatusChange = (bookingId: number, newStatus: BookingStatus) => {
+    setFeedback(null);
+    const result = updateBookingStatusAdmin(bookingId, newStatus);
+    if (!result.ok) {
+      setFeedback({ type: 'error', text: result.error });
+      return;
     }
+    loadAdminData();
+    setFeedback({
+      type: 'success',
+      text: `Status ${result.booking.invoiceCode} diperbarui menjadi ${newStatus}.`,
+    });
   };
 
   const openCreateStudio = () => {
@@ -178,9 +159,8 @@ export function AdminDashboardView({
     setFeedback(null);
   };
 
-  const handleSaveStudio = async (e: FormEvent) => {
+  const handleSaveStudio = (e: FormEvent) => {
     e.preventDefault();
-    setSavingStudio(true);
     setFeedback(null);
 
     const facilities = studioForm.facilitiesText
@@ -199,62 +179,36 @@ export function AdminDashboardView({
       isActive: studioForm.isActive,
     };
 
-    try {
-      const url = editingStudioId
-        ? `/api/admin/studios/${editingStudioId}`
-        : '/api/admin/studios';
-      const method = editingStudioId ? 'PUT' : 'POST';
+    const result = editingStudioId
+      ? updateStudioAdmin(editingStudioId, payload)
+      : createStudioAdmin(payload);
 
-      const res = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ type: 'error', text: data.error || 'Gagal menyimpan data studio.' });
-        return;
-      }
-
-      if (editingStudioId) {
-        setStudios((prev) =>
-          prev.map((s) => (s.id === editingStudioId ? data.studio : s))
-        );
-        setFeedback({ type: 'success', text: `Studio "${data.studio.name}" berhasil diperbarui.` });
-      } else {
-        setStudios((prev) => [...prev, data.studio]);
-        setFeedback({ type: 'success', text: `Studio "${data.studio.name}" berhasil ditambahkan.` });
-      }
-      setStudioFormOpen(false);
-      onStudiosChanged();
-    } catch {
-      setFeedback({ type: 'error', text: 'Gagal menghubungi server.' });
-    } finally {
-      setSavingStudio(false);
+    if (!result.ok) {
+      setFeedback({ type: 'error', text: result.error });
+      return;
     }
+
+    loadAdminData();
+    setStudioFormOpen(false);
+    setFeedback({
+      type: 'success',
+      text: editingStudioId
+        ? `Studio "${result.studio.name}" berhasil diperbarui.`
+        : `Studio "${result.studio.name}" berhasil ditambahkan.`,
+    });
+    onStudiosChanged();
   };
 
-  const handleDeleteStudio = async (studio: Studio) => {
+  const handleDeleteStudio = (studio: Studio) => {
     setFeedback(null);
-    try {
-      const res = await fetch(`/api/admin/studios/${studio.id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFeedback({ type: 'error', text: data.error || 'Gagal menghapus studio.' });
-        return;
-      }
-      setStudios((prev) => prev.filter((s) => s.id !== studio.id));
-      setFeedback({ type: 'success', text: `Studio "${studio.name}" telah dihapus.` });
-      onStudiosChanged();
-    } catch {
-      setFeedback({ type: 'error', text: 'Gagal menghubungi server.' });
+    const result = deleteStudioAdmin(studio.id);
+    if (!result.ok) {
+      setFeedback({ type: 'error', text: result.error });
+      return;
     }
+    loadAdminData();
+    setFeedback({ type: 'success', text: `Studio "${studio.name}" telah dihapus.` });
+    onStudiosChanged();
   };
 
   return (
@@ -265,11 +219,11 @@ export function AdminDashboardView({
             Dashboard Pengelola Studio
           </h1>
           <p className="mt-1 text-sm text-[#4A3527]">
-            Kelola seluruh reservasi masuk, verifikasi status pembayaran, serta atur daftar studio dan tarif sewa.
+            Kelola seluruh reservasi masuk, verifikasi status pembayaran, data pelanggan, serta daftar studio dan tarif sewa.
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-[#7B5E46]/25 bg-[#EDE0D2] p-1 self-start">
+        <div className="inline-flex flex-wrap rounded-xl border border-[#7B5E46]/25 bg-[#EDE0D2] p-1 self-start">
           <button
             type="button"
             onClick={() => setActiveTab('bookings')}
@@ -280,6 +234,17 @@ export function AdminDashboardView({
             }`}
           >
             Kelola Booking ({bookings.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('customers')}
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              activeTab === 'customers'
+                ? 'bg-[#4E3424] hover:bg-[#3B2619] text-white'
+                : 'text-[#4A3527] hover:text-[#1F140E]'
+            }`}
+          >
+            Data Pelanggan ({customers.length})
           </button>
           <button
             type="button"
@@ -344,7 +309,7 @@ export function AdminDashboardView({
         </div>
       )}
 
-      {activeTab === 'bookings' ? (
+      {activeTab === 'bookings' && (
         <div>
           <div className="mb-5 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#7B5E46]/25 bg-[#EDE0D2] p-1">
@@ -371,7 +336,7 @@ export function AdminDashboardView({
                 value={bookingSearch}
                 onChange={(e) => setBookingSearch(e.target.value)}
                 placeholder="Cari invoice, pemesan, atau studio..."
-                className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] py-2 pl-10 pr-4 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-violet-600 focus:outline-none"
+                className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] py-2 pl-10 pr-4 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
               />
             </div>
           </div>
@@ -389,13 +354,7 @@ export function AdminDashboardView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#7B5E46]/15">
-                {loading ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-[#5C4434]">
-                      Memuat data reservasi...
-                    </td>
-                  </tr>
-                ) : filteredBookings.length === 0 ? (
+                {filteredBookings.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-8 text-center text-[#5C4434]">
                       Tidak ada data booking yang sesuai filter.
@@ -407,7 +366,7 @@ export function AdminDashboardView({
                     return (
                       <tr key={b.id} className="hover:bg-[#F6EEE5]/50">
                         <td className="px-4 py-3.5 align-top">
-                          <div className="font-mono text-xs font-semibold text-violet-900 tabular-nums">
+                          <div className="font-mono text-xs font-semibold text-[#4E3424] tabular-nums">
                             {b.invoiceCode}
                           </div>
                           <div className="mt-0.5 text-[11px] text-[#5C4434] tabular-nums">
@@ -442,12 +401,11 @@ export function AdminDashboardView({
                         <td className="px-4 py-3.5 align-top">
                           <select
                             aria-label={`Ubah status ${b.invoiceCode}`}
-                            disabled={updatingBookingId === b.id}
                             value={b.status}
                             onChange={(e) =>
                               handleStatusChange(b.id, e.target.value as BookingStatus)
                             }
-                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-violet-600 bg-[#F6EEE5] ${tone.border} ${tone.text}`}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#4E3424] bg-[#F6EEE5] ${tone.border} ${tone.text}`}
                           >
                             {BOOKING_STATUSES.map((st) => (
                               <option key={st} value={st} className="bg-[#F6EEE5] text-[#1F140E]">
@@ -475,7 +433,89 @@ export function AdminDashboardView({
             </table>
           </div>
         </div>
-      ) : (
+      )}
+
+      {activeTab === 'customers' && (
+        <div>
+          <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="font-display text-lg font-bold text-[#1F140E]">
+              Daftar Pelanggan Terdaftar
+            </h2>
+
+            <div className="relative w-full sm:w-80">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6E5544]" />
+              <input
+                type="search"
+                value={customerSearch}
+                onChange={(e) => setCustomerSearch(e.target.value)}
+                placeholder="Cari nama, email, atau WhatsApp..."
+                className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] py-2 pl-10 pr-4 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-[#7B5E46]/25 bg-[#EDE0D2]">
+            <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-[#7B5E46]/20 text-xs font-semibold text-[#5C4434]">
+                  <th className="px-4 py-3.5">Nama Pelanggan</th>
+                  <th className="px-4 py-3.5">Email</th>
+                  <th className="px-4 py-3.5">Nomor WhatsApp</th>
+                  <th className="px-4 py-3.5 text-right">Jumlah Booking</th>
+                  <th className="px-4 py-3.5 text-right">Total Transaksi</th>
+                  <th className="px-4 py-3.5 text-right">Hubungi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#7B5E46]/15">
+                {filteredCustomers.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-[#5C4434]">
+                      Belum ada data pelanggan yang sesuai pencarian.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredCustomers.map((c) => {
+                    const waDigits = c.whatsapp.replace(/\D/g, '');
+                    const waNormalized = waDigits.startsWith('0')
+                      ? `62${waDigits.slice(1)}`
+                      : waDigits;
+                    return (
+                      <tr key={c.id} className="hover:bg-[#F6EEE5]/50">
+                        <td className="px-4 py-3.5 font-semibold text-[#1F140E]">
+                          {c.fullName}
+                        </td>
+                        <td className="px-4 py-3.5 text-[#3B291E]">{c.email}</td>
+                        <td className="px-4 py-3.5 font-mono text-xs text-[#3B291E] tabular-nums">
+                          {c.whatsapp}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono font-semibold text-[#1F140E] tabular-nums">
+                          {c.totalBookings}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono font-bold text-[#1F140E] tabular-nums">
+                          {formatRupiah(c.totalSpent)}
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <a
+                            href={`https://wa.me/${waNormalized}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#7B5E46]/30 bg-[#F6EEE5] px-3 py-1.5 text-xs font-semibold text-[#1F140E] hover:bg-white whitespace-nowrap shrink-0"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            WhatsApp
+                          </a>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'studios' && (
         <div>
           <div className="mb-5 flex items-center justify-between">
             <h2 className="font-display text-lg font-bold text-[#1F140E]">
@@ -484,7 +524,7 @@ export function AdminDashboardView({
             <button
               type="button"
               onClick={openCreateStudio}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#4E3424] hover:bg-[#3B2619] px-4 py-2.5 text-xs font-semibold text-white hover:opacity-90 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#4E3424] hover:bg-[#3B2619] px-4 py-2.5 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="h-4 w-4" />
               Tambah Studio Baru
@@ -492,7 +532,7 @@ export function AdminDashboardView({
           </div>
 
           {studioFormOpen && (
-            <div className="mb-8 rounded-2xl border border-violet-700/35 bg-[#EDE0D2] p-6">
+            <div className="mb-8 rounded-2xl border border-[#4E3424]/35 bg-[#EDE0D2] p-6">
               <div className="mb-5 flex items-center justify-between">
                 <h3 className="font-display text-lg font-bold text-[#1F140E]">
                   {editingStudioId ? 'Edit Data Studio' : 'Tambah Studio Musik Baru'}
@@ -519,7 +559,7 @@ export function AdminDashboardView({
                       setStudioForm((p) => ({ ...p, name: e.target.value }))
                     }
                     placeholder="Contoh: Studio E — Acoustic Session"
-                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-violet-600 focus:outline-none"
+                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-[#4E3424] focus:outline-none"
                   />
                 </div>
 
@@ -535,7 +575,7 @@ export function AdminDashboardView({
                       setStudioForm((p) => ({ ...p, category: e.target.value }))
                     }
                     placeholder="Latihan Band / Recording"
-                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-violet-600 focus:outline-none"
+                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-[#4E3424] focus:outline-none"
                   />
                 </div>
 
@@ -552,7 +592,7 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setStudioForm((p) => ({ ...p, pricePerHour: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 font-mono text-sm text-[#1F140E] focus:border-violet-600 focus:outline-none"
+                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 font-mono text-sm text-[#1F140E] focus:border-[#4E3424] focus:outline-none"
                   />
                 </div>
 
@@ -568,7 +608,7 @@ export function AdminDashboardView({
                       setStudioForm((p) => ({ ...p, capacity: e.target.value }))
                     }
                     placeholder="Maks. 6 Musisi"
-                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-violet-600 focus:outline-none"
+                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-[#4E3424] focus:outline-none"
                   />
                 </div>
 
@@ -584,7 +624,7 @@ export function AdminDashboardView({
                       setStudioForm((p) => ({ ...p, description: e.target.value }))
                     }
                     placeholder="Jelaskan karakter akustik dan keunggulan ruangan..."
-                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-violet-600 focus:outline-none"
+                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-[#4E3424] focus:outline-none"
                   />
                 </div>
 
@@ -599,7 +639,7 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setStudioForm((p) => ({ ...p, facilitiesText: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-violet-600 focus:outline-none"
+                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-[#4E3424] focus:outline-none"
                   />
                 </div>
 
@@ -612,7 +652,7 @@ export function AdminDashboardView({
                     onChange={(e) =>
                       setStudioForm((p) => ({ ...p, imageUrl: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-violet-600 focus:outline-none"
+                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-3.5 py-2.5 text-sm text-[#1F140E] focus:border-[#4E3424] focus:outline-none"
                   >
                     {STUDIO_IMAGE_PRESETS.map((preset) => (
                       <option key={preset.url} value={preset.url}>
@@ -630,7 +670,7 @@ export function AdminDashboardView({
                       onChange={(e) =>
                         setStudioForm((p) => ({ ...p, isActive: e.target.checked }))
                       }
-                      className="h-4 w-4 rounded border-[#7B5E46]/40 bg-[#F6EEE5] accent-violet-700"
+                      className="h-4 w-4 rounded border-[#7B5E46]/40 bg-[#F6EEE5] accent-[#4E3424]"
                     />
                     Aktif (Tampilkan ke Pelanggan)
                   </label>
@@ -646,10 +686,9 @@ export function AdminDashboardView({
                   </button>
                   <button
                     type="submit"
-                    disabled={savingStudio}
-                    className="rounded-xl bg-[#4E3424] hover:bg-[#3B2619] px-5 py-2.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                    className="rounded-xl bg-[#4E3424] hover:bg-[#3B2619] px-5 py-2.5 text-xs font-semibold text-white transition-colors"
                   >
-                    {savingStudio ? 'Menyimpan...' : 'Simpan Studio'}
+                    Simpan Studio
                   </button>
                 </div>
               </form>
@@ -685,7 +724,7 @@ export function AdminDashboardView({
                     <h3 className="mt-1 font-display text-base font-bold text-[#1F140E]">
                       {studio.name}
                     </h3>
-                    <p className="mt-1 font-mono text-sm font-bold text-violet-900 tabular-nums">
+                    <p className="mt-1 font-mono text-sm font-bold text-[#4E3424] tabular-nums">
                       {formatRupiah(studio.pricePerHour)} / jam
                     </p>
                     <p className="mt-2 line-clamp-2 text-xs text-[#4A3527]">

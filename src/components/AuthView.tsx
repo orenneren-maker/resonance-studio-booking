@@ -1,35 +1,25 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Eye, EyeOff, KeyRound, ShieldCheck, UserCheck, Users } from 'lucide-react';
+import { Eye, EyeOff, ShieldCheck, UserCheck, Users } from 'lucide-react';
+import { loginWithRole, registerCustomer } from '../services/localStore.ts';
 import type { PublicUser, UserRole } from '../types.ts';
-
-interface AuthSession {
-  token: string;
-  user: PublicUser;
-}
 
 interface AuthViewProps {
   initialRole?: UserRole;
-  needsAdminSetup: boolean;
-  adminEmail: string;
-  customerSession: AuthSession | null;
-  adminSession: AuthSession | null;
-  onAuthSuccess: (token: string, user: PublicUser) => void;
+  customerUser: PublicUser | null;
+  adminUser: PublicUser | null;
+  onAuthSuccess: (user: PublicUser) => void;
   onSwitchSession: (role: UserRole) => void;
   onLogoutRole: (role: UserRole) => void;
-  onAdminSetupCompleted: () => void;
   onCancel: () => void;
 }
 
 export function AuthView({
   initialRole = 'pelanggan',
-  needsAdminSetup,
-  adminEmail,
-  customerSession,
-  adminSession,
+  customerUser,
+  adminUser,
   onAuthSuccess,
   onSwitchSession,
   onLogoutRole,
-  onAdminSetupCompleted,
   onCancel,
 }: AuthViewProps) {
   const [selectedRole, setSelectedRole] = useState<UserRole>(initialRole);
@@ -48,14 +38,9 @@ export function AuthView({
   const [regConfirm, setRegConfirm] = useState('');
 
   // Admin Login
-  const [adminLoginEmail, setAdminLoginEmail] = useState(adminEmail || 'admin@studio.com');
+  const [adminLoginEmail, setAdminLoginEmail] = useState('admin@studio.com');
   const [adminLoginPassword, setAdminLoginPassword] = useState('');
 
-  // First-run admin setup
-  const [adminNewPassword, setAdminNewPassword] = useState('');
-  const [adminConfirmPassword, setAdminConfirmPassword] = useState('');
-
-  const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -63,34 +48,23 @@ export function AuthView({
     setErrorMsg(null);
   }, [initialRole]);
 
-  const handleRoleLoginSubmit = async (e: FormEvent, role: UserRole) => {
+  const handleRoleLoginSubmit = (e: FormEvent, role: UserRole) => {
     e.preventDefault();
     setErrorMsg(null);
-    setLoading(true);
 
     const email = role === 'admin' ? adminLoginEmail : customerEmail;
     const password = role === 'admin' ? adminLoginPassword : customerPassword;
 
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, expectedRole: role }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Gagal masuk. Periksa kembali email dan password Anda.');
-        return;
-      }
-      onAuthSuccess(data.token, data.user);
-    } catch {
-      setErrorMsg('Koneksi ke server terputus. Silakan coba lagi.');
-    } finally {
-      setLoading(false);
+    const result = loginWithRole({ email, password, expectedRole: role });
+    if (!result.ok) {
+      setErrorMsg(result.error);
+      return;
     }
+
+    onAuthSuccess(result.user);
   };
 
-  const handleRegisterSubmit = async (e: FormEvent) => {
+  const handleRegisterSubmit = (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
@@ -99,63 +73,19 @@ export function AuthView({
       return;
     }
 
-    setLoading(true);
-    try {
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fullName,
-          email: regEmail,
-          whatsapp,
-          password: regPassword,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Pendaftaran gagal. Periksa data Anda.');
-        return;
-      }
-      onAuthSuccess(data.token, data.user);
-    } catch {
-      setErrorMsg('Koneksi ke server terputus. Silakan coba lagi.');
-    } finally {
-      setLoading(false);
-    }
-  };
+    const result = registerCustomer({
+      fullName,
+      email: regEmail,
+      whatsapp,
+      password: regPassword,
+    });
 
-  const handleAdminSetupSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-
-    if (adminNewPassword.length < 6) {
-      setErrorMsg('Password admin minimal 6 karakter.');
-      return;
-    }
-    if (adminNewPassword !== adminConfirmPassword) {
-      setErrorMsg('Konfirmasi password admin tidak cocok.');
+    if (!result.ok) {
+      setErrorMsg(result.error);
       return;
     }
 
-    setLoading(true);
-    try {
-      const res = await fetch('/api/auth/setup-admin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: adminNewPassword }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Gagal mengaktifkan akun admin.');
-        return;
-      }
-      onAdminSetupCompleted();
-      onAuthSuccess(data.token, data.user);
-    } catch {
-      setErrorMsg('Gagal menghubungi server.');
-    } finally {
-      setLoading(false);
-    }
+    onAuthSuccess(result.user);
   };
 
   return (
@@ -207,13 +137,13 @@ export function AuthView({
                 1. Masuk sebagai Pelanggan
               </div>
               <div className="mt-0.5 text-xs text-[#4A3527]">
-                {customerSession
-                  ? `Aktif: ${customerSession.user.fullName}`
+                {customerUser
+                  ? `Aktif: ${customerUser.fullName}`
                   : 'Booking jadwal studio, lihat riwayat & invoice'}
               </div>
             </div>
           </div>
-          {customerSession && (
+          {customerUser && (
             <span className="text-[11px] font-semibold text-emerald-900 shrink-0">
               Aktif
             </span>
@@ -247,13 +177,13 @@ export function AuthView({
                 2. Masuk sebagai Admin
               </div>
               <div className="mt-0.5 text-xs text-[#4A3527]">
-                {adminSession
-                  ? `Aktif: ${adminSession.user.fullName}`
-                  : 'Kelola seluruh booking, status & data studio'}
+                {adminUser
+                  ? `Aktif: ${adminUser.fullName}`
+                  : 'Kelola booking, status, data pelanggan & studio'}
               </div>
             </div>
           </div>
-          {adminSession && (
+          {adminUser && (
             <span className="text-[11px] font-semibold text-emerald-900 shrink-0">
               Aktif
             </span>
@@ -273,7 +203,7 @@ export function AuthView({
       {/* Panel 1: Pelanggan */}
       {selectedRole === 'pelanggan' && (
         <div className="rounded-2xl border border-[#7B5E46]/25 bg-[#EDE0D2] p-6 sm:p-8">
-          {customerSession ? (
+          {customerUser ? (
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
                 <UserCheck className="mt-0.5 h-5 w-5 text-emerald-800 shrink-0" />
@@ -282,8 +212,8 @@ export function AuthView({
                     Sesi Pelanggan Sudah Aktif
                   </h2>
                   <p className="mt-1 text-sm text-[#3B291E]">
-                    Masuk sebagai <span className="font-semibold">{customerSession.user.fullName}</span>{' '}
-                    ({customerSession.user.email})
+                    Masuk sebagai <span className="font-semibold">{customerUser.fullName}</span>{' '}
+                    ({customerUser.email})
                   </p>
                 </div>
               </div>
@@ -339,66 +269,89 @@ export function AuthView({
               </div>
 
               {customerMode === 'login' ? (
-                <form
-                  onSubmit={(e) => handleRoleLoginSubmit(e, 'pelanggan')}
-                  className="space-y-4 max-w-md"
-                >
-                  <div>
-                    <label
-                      htmlFor="customer-email"
-                      className="mb-1.5 block text-xs font-semibold text-[#3B291E]"
-                    >
-                      Email Pelanggan
-                    </label>
-                    <input
-                      id="customer-email"
-                      type="email"
-                      required
-                      autoComplete="email"
-                      value={customerEmail}
-                      onChange={(e) => setCustomerEmail(e.target.value)}
-                      placeholder="nama@email.com"
-                      className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-4 py-2.5 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="customer-password"
-                      className="mb-1.5 block text-xs font-semibold text-[#3B291E]"
-                    >
-                      Password
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="customer-password"
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        autoComplete="current-password"
-                        value={customerPassword}
-                        onChange={(e) => setCustomerPassword(e.target.value)}
-                        placeholder="Masukkan password"
-                        className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-4 py-2.5 pr-11 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
-                        onClick={() => setShowPassword((p) => !p)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#5C4434] hover:text-[#1F140E]"
-                      >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="mt-2 w-full rounded-xl bg-[#4E3424] px-5 py-3 text-sm font-semibold text-[#FDF8F3] transition-colors hover:bg-[#3B2619] disabled:opacity-50"
+                <div className="grid gap-8 md:grid-cols-12 items-start">
+                  <form
+                    onSubmit={(e) => handleRoleLoginSubmit(e, 'pelanggan')}
+                    className="space-y-4 md:col-span-7"
                   >
-                    {loading ? 'Memproses...' : 'Masuk sebagai Pelanggan'}
-                  </button>
-                </form>
+                    <div>
+                      <label
+                        htmlFor="customer-email"
+                        className="mb-1.5 block text-xs font-semibold text-[#3B291E]"
+                      >
+                        Email Pelanggan
+                      </label>
+                      <input
+                        id="customer-email"
+                        type="email"
+                        required
+                        autoComplete="email"
+                        value={customerEmail}
+                        onChange={(e) => setCustomerEmail(e.target.value)}
+                        placeholder="nama@email.com"
+                        className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-4 py-2.5 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="customer-password"
+                        className="mb-1.5 block text-xs font-semibold text-[#3B291E]"
+                      >
+                        Password
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="customer-password"
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          autoComplete="current-password"
+                          value={customerPassword}
+                          onChange={(e) => setCustomerPassword(e.target.value)}
+                          placeholder="Masukkan password"
+                          className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-4 py-2.5 pr-11 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                          onClick={() => setShowPassword((p) => !p)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#5C4434] hover:text-[#1F140E]"
+                        >
+                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="mt-2 w-full rounded-xl bg-[#4E3424] px-5 py-3 text-sm font-semibold text-[#FDF8F3] transition-colors hover:bg-[#3B2619]"
+                    >
+                      Masuk sebagai Pelanggan
+                    </button>
+                  </form>
+
+                  <div className="md:col-span-5 rounded-xl border border-[#7B5E46]/25 bg-[#F6EEE5] p-4">
+                    <p className="text-xs font-bold text-[#1F140E]">Akun Demo Pelanggan</p>
+                    <p className="mt-1.5 text-xs text-[#4A3527]">
+                      Gunakan akun contoh ini atau daftar akun baru melalui tab Daftar Baru:
+                    </p>
+                    <div className="mt-3 space-y-1 font-mono text-xs text-[#1F140E]">
+                      <div>Email: rizky@band.id</div>
+                      <div>Pass: band123</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomerEmail('rizky@band.id');
+                        setCustomerPassword('band123');
+                        setErrorMsg(null);
+                      }}
+                      className="mt-3 w-full rounded-lg border border-[#7B5E46]/30 bg-[#EDE0D2] px-3 py-2 text-xs font-semibold text-[#1F140E] hover:bg-[#DFCBB6]"
+                    >
+                      Isi Otomatis Akun Demo
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <form onSubmit={handleRegisterSubmit} className="space-y-4">
                   <div>
@@ -498,10 +451,9 @@ export function AuthView({
 
                   <button
                     type="submit"
-                    disabled={loading}
-                    className="mt-2 w-full rounded-xl bg-[#4E3424] px-5 py-3 text-sm font-semibold text-[#FDF8F3] transition-colors hover:bg-[#3B2619] disabled:opacity-50"
+                    className="mt-2 w-full rounded-xl bg-[#4E3424] px-5 py-3 text-sm font-semibold text-[#FDF8F3] transition-colors hover:bg-[#3B2619]"
                   >
-                    {loading ? 'Mendaftarkan...' : 'Daftar & Masuk sebagai Pelanggan'}
+                    Daftar &amp; Masuk sebagai Pelanggan
                   </button>
                 </form>
               )}
@@ -513,7 +465,7 @@ export function AuthView({
       {/* Panel 2: Admin */}
       {selectedRole === 'admin' && (
         <div className="rounded-2xl border border-[#7B5E46]/25 bg-[#EDE0D2] p-6 sm:p-8">
-          {adminSession ? (
+          {adminUser ? (
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
                 <ShieldCheck className="mt-0.5 h-5 w-5 text-emerald-800 shrink-0" />
@@ -522,8 +474,8 @@ export function AuthView({
                     Sesi Admin Sudah Aktif
                   </h2>
                   <p className="mt-1 text-sm text-[#3B291E]">
-                    Masuk sebagai <span className="font-semibold">{adminSession.user.fullName}</span>{' '}
-                    ({adminSession.user.email})
+                    Masuk sebagai <span className="font-semibold">{adminUser.fullName}</span>{' '}
+                    ({adminUser.email})
                   </p>
                 </div>
               </div>
@@ -545,140 +497,99 @@ export function AuthView({
                 </button>
               </div>
             </div>
-          ) : needsAdminSetup ? (
-            <div className="max-w-md">
-              <div className="mb-3 flex items-center gap-2 text-[#4E3424]">
-                <ShieldCheck className="h-5 w-5 shrink-0" />
-                <h2 className="font-display text-lg font-bold text-[#1F140E]">
-                  Aktivasi Admin Pertama Kali
-                </h2>
-              </div>
-              <p className="mb-5 text-sm leading-relaxed text-[#3B291E]">
-                Belum ada password admin yang diatur. Tetapkan password untuk akun{' '}
-                <span className="font-mono font-semibold text-[#1F140E]">{adminEmail}</span> untuk membuka Dashboard Admin.
-              </p>
-
-              <form onSubmit={handleAdminSetupSubmit} className="space-y-4">
+          ) : (
+            <div className="grid gap-8 md:grid-cols-12 items-start">
+              <form
+                onSubmit={(e) => handleRoleLoginSubmit(e, 'admin')}
+                className="space-y-4 md:col-span-7"
+              >
                 <div>
-                  <label
-                    htmlFor="admin-setup-pass"
-                    className="mb-1.5 block text-xs font-semibold text-[#3B291E]"
-                  >
-                    Password Admin Baru
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="admin-setup-pass"
-                      type="password"
-                      required
-                      minLength={6}
-                      value={adminNewPassword}
-                      onChange={(e) => setAdminNewPassword(e.target.value)}
-                      placeholder="Minimal 6 karakter"
-                      className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-4 py-2.5 pr-10 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
-                    />
-                    <KeyRound className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6E5544]" />
-                  </div>
+                  <h2 className="font-display text-lg font-bold text-[#1F140E]">
+                    Masuk Pengelola Studio (Admin)
+                  </h2>
+                  <p className="mt-1 text-xs text-[#4A3527]">
+                    Sesi Pelanggan yang sedang aktif tidak akan terhapus saat Anda masuk ke Admin.
+                  </p>
                 </div>
 
                 <div>
                   <label
-                    htmlFor="admin-setup-confirm"
+                    htmlFor="admin-login-email"
                     className="mb-1.5 block text-xs font-semibold text-[#3B291E]"
                   >
-                    Ulangi Password Admin
+                    Email Admin
                   </label>
                   <input
-                    id="admin-setup-confirm"
-                    type="password"
+                    id="admin-login-email"
+                    type="email"
                     required
-                    minLength={6}
-                    value={adminConfirmPassword}
-                    onChange={(e) => setAdminConfirmPassword(e.target.value)}
-                    placeholder="Konfirmasi password admin"
+                    autoComplete="email"
+                    value={adminLoginEmail}
+                    onChange={(e) => setAdminLoginEmail(e.target.value)}
+                    placeholder="admin@studio.com"
                     className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-4 py-2.5 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
                   />
                 </div>
 
+                <div>
+                  <label
+                    htmlFor="admin-login-password"
+                    className="mb-1.5 block text-xs font-semibold text-[#3B291E]"
+                  >
+                    Password Admin
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="admin-login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={adminLoginPassword}
+                      onChange={(e) => setAdminLoginPassword(e.target.value)}
+                      placeholder="Masukkan password admin"
+                      className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-4 py-2.5 pr-11 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                      onClick={() => setShowPassword((p) => !p)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#5C4434] hover:text-[#1F140E]"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
                 <button
                   type="submit"
-                  disabled={loading}
-                  className="w-full rounded-xl bg-[#4E3424] px-5 py-3 text-sm font-semibold text-[#FDF8F3] transition-colors hover:bg-[#3B2619] disabled:opacity-50"
+                  className="mt-2 w-full rounded-xl bg-[#4E3424] px-5 py-3 text-sm font-semibold text-[#FDF8F3] transition-colors hover:bg-[#3B2619]"
                 >
-                  {loading ? 'Menyimpan...' : 'Aktifkan & Masuk sebagai Admin'}
+                  Masuk sebagai Admin
                 </button>
               </form>
-            </div>
-          ) : (
-            <form
-              onSubmit={(e) => handleRoleLoginSubmit(e, 'admin')}
-              className="space-y-4 max-w-md"
-            >
-              <div>
-                <h2 className="font-display text-lg font-bold text-[#1F140E]">
-                  Masuk Pengelola Studio (Admin)
-                </h2>
-                <p className="mt-1 text-xs text-[#4A3527]">
-                  Sesi Pelanggan yang sedang aktif tidak akan terhapus saat Anda masuk ke Admin.
+
+              <div className="md:col-span-5 rounded-xl border border-[#7B5E46]/25 bg-[#F6EEE5] p-4">
+                <p className="text-xs font-bold text-[#1F140E]">Akun Demo Admin</p>
+                <p className="mt-1.5 text-xs text-[#4A3527]">
+                  Gunakan kredensial default pengelola studio untuk membuka Dashboard Admin:
                 </p>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="admin-login-email"
-                  className="mb-1.5 block text-xs font-semibold text-[#3B291E]"
-                >
-                  Email Admin
-                </label>
-                <input
-                  id="admin-login-email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={adminLoginEmail}
-                  onChange={(e) => setAdminLoginEmail(e.target.value)}
-                  placeholder="admin@studio.com"
-                  className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-4 py-2.5 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="admin-login-password"
-                  className="mb-1.5 block text-xs font-semibold text-[#3B291E]"
-                >
-                  Password Admin
-                </label>
-                <div className="relative">
-                  <input
-                    id="admin-login-password"
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    autoComplete="current-password"
-                    value={adminLoginPassword}
-                    onChange={(e) => setAdminLoginPassword(e.target.value)}
-                    placeholder="Masukkan password admin"
-                    className="w-full rounded-xl border border-[#7B5E46]/30 bg-[#F6EEE5] px-4 py-2.5 pr-11 text-sm text-[#1F140E] placeholder-[#8A6D57] focus:border-[#4E3424] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
-                    onClick={() => setShowPassword((p) => !p)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#5C4434] hover:text-[#1F140E]"
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+                <div className="mt-3 space-y-1 font-mono text-xs text-[#1F140E]">
+                  <div>Email: admin@studio.com</div>
+                  <div>Pass: admin123</div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminLoginEmail('admin@studio.com');
+                    setAdminLoginPassword('admin123');
+                    setErrorMsg(null);
+                  }}
+                  className="mt-3 w-full rounded-lg border border-[#7B5E46]/30 bg-[#EDE0D2] px-3 py-2 text-xs font-semibold text-[#1F140E] hover:bg-[#DFCBB6]"
+                >
+                  Isi Otomatis Akun Admin
+                </button>
               </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="mt-2 w-full rounded-xl bg-[#4E3424] px-5 py-3 text-sm font-semibold text-[#FDF8F3] transition-colors hover:bg-[#3B2619] disabled:opacity-50"
-              >
-                {loading ? 'Memproses...' : 'Masuk sebagai Admin'}
-              </button>
-            </form>
+            </div>
           )}
         </div>
       )}
